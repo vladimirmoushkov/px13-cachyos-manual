@@ -6,7 +6,7 @@ This is the rebuild guide for the **ASUS ProArt PX13 HN7306EA** with **Ryzen AI 
 - [Change reserved VRAM](#change-reserved-vram)
 - [Restore the built-in speakers](#restore-the-built-in-speakers)
 - [Enable infrared face login at GDM](#enable-infrared-face-login-at-gdm)
-- [Set up Sophos OpenVPN](#set-up-sophos-openvpn)
+- [Set up OpenVPN](#set-up-openvpn)
 - [Connect to Windows with FreeRDP](#connect-to-windows-with-freerdp)
 - [Install the VPN Remote Desktop tray](#install-the-vpn-remote-desktop-tray)
 - [Install Claude and Codex](#install-claude-and-codex)
@@ -118,14 +118,14 @@ For the stock `linux-cachyos` kernel, the matching package is `linux-cachyos-hea
    sudo pacman -S --needed git dkms base-devel clang llvm lld
    ```
 
-2. From your home directory, clone the PX13 fix and run its installer. For the reference kernel, the checkout below reproduces the revision used here. For a newer kernel, check the project’s compatibility notes before choosing a revision. If the folder already exists, open it with `cd ~/px13-audio-fix`.
+2. Check out the pinned PX13 audio fix and run its installer. The installer and DKMS module at this revision were inspected for the reference kernel. For a newer kernel, check the project’s compatibility notes and review any replacement revision before installing it. Use a fresh checkout so local edits cannot change the code you run. [Pinned PX13 audio source](https://github.com/ftoleedo/px13-audio-fix/tree/67afeea8c6e398769e7b3b8f3789867505d3c846)
 
    ```fish
    cd ~
-   git clone https://github.com/ftoleedo/px13-audio-fix.git
-   cd ~/px13-audio-fix
-   git switch --detach 67afeea8c6e398769e7b3b8f3789867505d3c846
-   bash install-durable.sh
+   and git clone https://github.com/ftoleedo/px13-audio-fix.git px13-audio-fix
+   and cd ~/px13-audio-fix
+   and git switch --detach 67afeea8c6e398769e7b3b8f3789867505d3c846
+   and bash ./install-durable.sh
    ```
 
    The installer asks for `sudo` where it needs it. A successful build prints `OK via DKMS`, and ALSA should list a `Speaker` device. If the installer reports `could not reload live`, save your work and restart. The speaker profile can appear while the old driver is still loaded.
@@ -214,79 +214,96 @@ gsettings get org.gnome.shell.extensions.gaze enable-face-authentication
 
 Look for `State: ACTIVE` and `true`. Press **Super+L**, then wake the lock screen and bring up the unlock prompt to test your face. The change applies to your running GNOME session. After a fresh extension install, sign out and back in first if `gnome-extensions` cannot find Gaze.
 
-## Set up Sophos OpenVPN
+## Set up OpenVPN
 
-Install the OpenVPN integration for NetworkManager. Download a fresh `.ovpn` export from your VPN portal and keep it private. The export used here included the certificate and private key inline.
+Install the OpenVPN integration for NetworkManager. Download a fresh `.ovpn` export from your VPN administrator or portal. Keep the profile private. A self-contained export can include the client certificate and private key.
 
 ```fish
 sudo pacman -S --needed openvpn networkmanager-openvpn
 ```
 
-### Import the Sophos profile
+### Import the OpenVPN profile
 
-1. Use `nmcli connection import type openvpn file` with your own export. If importing the original works, use the connection name that `nmcli` prints. The Sophos export on this laptop needed a compatibility change because it used `route remote_host`. A working copy with that directive commented out imported as `sophos-linux`. [OpenVPN route directives](https://openvpn.net/community-docs/community-articles/openvpn-2-7-manual/) · [NetworkManager nmcli commands](https://networkmanager.dev/docs/api/latest/nmcli.html)
-2. If you hit that import problem, replace `YOUR-SOPHOS-EXPORT.ovpn` with the actual file name and use this Fish block. It creates a private working copy and imports it under a predictable name.
-
-   ```fish
-   set -l px13_export (xdg-user-dir DOWNLOAD)'/YOUR-SOPHOS-EXPORT.ovpn'
-   set -l px13_vpn_dir (mktemp -d)
-   set -l px13_vpn_copy "$px13_vpn_dir/sophos-linux.ovpn"
-   sed -E '/^[[:space:]]*route[[:space:]]+remote_host[[:space:]]/s/^/# /' \
-       "$px13_export" > "$px13_vpn_copy"
-   and chmod 600 "$px13_vpn_copy"
-   and nmcli connection import type openvpn file "$px13_vpn_copy"
-   ```
-
-3. Set the VPN username and connect. Put your VPN username where indicated and give `nmcli` your password or OTP when prompted. Use your imported profile’s actual name if it differs from `sophos-linux`.
+1. Try `nmcli connection import type openvpn file /path/to/profile.ovpn` with your own export. Use the connection name that `nmcli` prints. Some exports, including Sophos profiles, use `route remote_host`, which NetworkManager's OpenVPN importer cannot represent. Ask your administrator to confirm the route can be omitted for this connection before using the workaround. [OpenVPN route directives](https://openvpn.net/community-docs/community-articles/openvpn-2-7-manual/) · [NetworkManager nmcli commands](https://networkmanager.dev/docs/api/latest/nmcli.html)
+2. For a self-contained export, replace `YOUR-EXPORT.ovpn` with the actual filename and run this block from Fish. It uses a private temporary directory and removes the working copy when the import succeeds, fails, or is interrupted. If the export references separate certificate or key files, ask for a NetworkManager-compatible export so their paths remain valid.
 
    ```fish
-   set -l px13_vpn_user 'YOUR_VPN_USERNAME'
-   nmcli connection modify sophos-linux \
-       vpn.user-name "$px13_vpn_user" \
-       +vpn.data "username=$px13_vpn_user"
-   nmcli --ask connection up sophos-linux
+   set -l vpn_export (xdg-user-dir DOWNLOAD)'/YOUR-EXPORT.ovpn'
+   bash -c '
+       set -eu
+       umask 077
+       work=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/openvpn-import.XXXXXXXX")
+       profile="$work/${work##*/}.ovpn"
+       cleanup() {
+           rm -f -- "$profile"
+           rmdir -- "$work"
+       }
+       trap cleanup EXIT
+       trap "exit 129" HUP
+       trap "exit 130" INT
+       trap "exit 143" TERM
+       sed -E "/^[[:space:]]*route[[:space:]]+remote_host([[:space:]]|$)/s/^/# /" \
+           "$1" > "$profile"
+       nmcli connection import type openvpn file "$profile"
+   ' bash "$vpn_export"
    ```
 
-### Restore the split tunnel
+3. Set the VPN username and connect. Set `vpn_connection` to the name printed by `nmcli`. The workaround gives each imported profile a distinct name so its extracted key files have distinct names. Enter your password and the current code when prompted, using a separate authenticator for a company account.
 
-The reference profile sends the approved office subnet through the VPN and keeps the local default route and DNS. Apply these settings when your VPN administrator allows that routing. Replace `YOUR_APPROVED_SUBNET/CIDR` with the network you are allowed to route. Check with your administrator if the office uses internal DNS names. [NetworkManager route and DNS settings](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html)
+   ```fish
+   set -l vpn_connection 'YOUR_CONNECTION_NAME'
+   set -l vpn_user 'YOUR_VPN_USERNAME'
+   nmcli connection modify "$vpn_connection" \
+       vpn.user-name "$vpn_user" \
+       +vpn.data "username=$vpn_user"
+   and nmcli --ask connection up "$vpn_connection"
+   ```
+
+### Manage the imported key
+
+NetworkManager's OpenVPN importer extracts inline certificates and keys as separate files. Current releases use `~/.local/share/networkmanagement/certificates/nm-openvpn/` by default and honor `XDG_DATA_HOME` or `NM_CERT_PATH`. Older releases can use `~/.cert/nm-openvpn/`. Run `nmcli -g vpn.data connection show 'YOUR_CONNECTION_NAME'` locally to find the actual `ca`, `cert`, and `key` paths. Keep the client private key readable only to its owner. The imported connection needs those files for later sign-ins. [NetworkManager OpenVPN importer](https://github.com/NetworkManager/NetworkManager-openvpn/blob/main/properties/import-export.c) · [Certificate directory selection](https://github.com/NetworkManager/NetworkManager-openvpn/blob/main/shared/nm-utils/nm-vpn-plugin-utils.c)
+
+Keep the original export in private storage or remove it after a successful connection if you can obtain a fresh export. When retiring a connection, record its imported key paths locally, disconnect it, and delete the connection. Remove only the files you confirmed belong exclusively to that retired profile. If an earlier import left a temporary export, remove the exact copy you created after verifying the active profile uses the extracted files. Keep exports, keys, and VPN metadata out of public logs and repositories.
+
+### Configure an approved split tunnel
+
+Use these settings only when the VPN administrator provides a split-tunnel policy that permits local default routing and DNS. Disconnect the profile if it is active. Replace `YOUR_APPROVED_SUBNET/CIDR` with the approved network and use the administrator's DNS settings if the connection needs internal DNS. [NetworkManager route and DNS settings](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html)
 
 ```fish
-set -l px13_office_net 'YOUR_APPROVED_SUBNET/CIDR'
-nmcli connection modify sophos-linux \
+set -l vpn_connection 'YOUR_CONNECTION_NAME'
+set -l vpn_subnet 'YOUR_APPROVED_SUBNET/CIDR'
+nmcli connection modify "$vpn_connection" \
     ipv4.never-default yes \
     ipv4.ignore-auto-routes yes \
     ipv4.ignore-auto-dns yes \
-    ipv4.routes "$px13_office_net" \
+    ipv4.routes "$vpn_subnet" \
     ipv6.never-default yes \
     ipv6.ignore-auto-routes yes \
     ipv6.ignore-auto-dns yes \
     ipv6.routes ''
-nmcli connection down sophos-linux
-nmcli --ask connection up sophos-linux
+and nmcli --ask connection up "$vpn_connection"
 ```
 
-Check that the connection is active and that route lookups use the intended interfaces. Substitute an office IP in the second command. The office IP should use the VPN interface, and the public IP should use your normal network.
+Check that the VPN is active and that route lookups match the approved policy. With the split tunnel above, the approved host should use the VPN interface and the public IP should use your normal network.
 
 ```fish
 nmcli -f NAME,TYPE,DEVICE connection show --active
-ip route get YOUR_OFFICE_HOST_IP
+ip route get YOUR_APPROVED_HOST_IP
 ip route get 1.1.1.1
 ```
 
 ## Connect to Windows with FreeRDP
 
-The setup included Remmina, the FreeRDP SDL client, the PC/SC smart card service, and YubiKey Manager. Connect the VPN first if the Windows host is reachable only from the office network.
+Install FreeRDP 3.33.1 or a later security-updated build. Connect the VPN first if the Windows host is reachable only through it. Install and start PC/SC only if an approved workflow needs smart cards. [FreeRDP certificate fix](https://github.com/FreeRDP/FreeRDP/security/advisories/GHSA-jq25-3374-4262) · [FreeRDP WebAuthn fix](https://github.com/FreeRDP/FreeRDP/security/advisories/GHSA-52rf-pppx-qm55)
 
 ```fish
-sudo pacman -S --needed freerdp remmina pcsclite ccid libfido2 yubikey-manager python xdg-utils
-sudo systemctl enable --now pcscd.socket
+sudo pacman -Syu --needed freerdp remmina python xdg-utils
 sdl-freerdp3 /version
 ```
 
 ### Restore the browser sign-in helper and launcher
 
-For the Entra ID login, this installation used two local helper scripts, `freerdp-xdg-aad-helper` and `freerdp-aad-handler`, under `~/.local/libexec/freerdp`. Preserve both scripts and `~/.local/share/applications/freerdp-aad-handler.desktop` with your backups. On a reinstall, restore them to the same locations, make the scripts executable, and ensure the desktop file’s `Exec=` points to the restored handler’s absolute path followed by `%u`. Register the handler from your desktop session. [FreeRDP authentication documentation](https://github.com/FreeRDP/FreeRDP/wiki/FAQ#connect-to-azure-virtual-desktop-avd)
+For an approved Entra ID login, use the browser helper supplied by your FreeRDP package or administrator. If you already have reviewed local copies of `freerdp-xdg-aad-helper` and `freerdp-aad-handler`, restore them to `~/.local/libexec/freerdp` and restore `~/.local/share/applications/freerdp-aad-handler.desktop`. Make the scripts executable and ensure the desktop file’s `Exec=` points to the absolute path of the restored handler followed by `%u`. Register the handler from your desktop session. [FreeRDP authentication documentation](https://github.com/FreeRDP/FreeRDP/wiki/FAQ#connect-to-azure-virtual-desktop-avd)
 
 ```fish
 chmod 700 ~/.local/libexec/freerdp/freerdp-{xdg-aad-helper,aad-handler}
@@ -294,7 +311,9 @@ xdg-mime default freerdp-aad-handler.desktop x-scheme-handler/ms-appx-web
 xdg-mime query default x-scheme-handler/ms-appx-web
 ```
 
-Test the connection with your approved host and account. Complete the sign-in in your browser and return to FreeRDP when the browser hands off the callback.
+Test with the approved DNS hostname, account, and a server certificate trusted by your system. `/cert:deny` aborts when verification fails. If the administrator supplies the exact SHA-256 server certificate fingerprint through a separate trusted channel, use `/cert:deny,fingerprint:sha256:YOUR_VERIFIED_SHA256_HEX` in both examples. Use 64 hex digits. Ask the administrator to verify a new fingerprint after certificate rotation. Complete the browser sign-in and let it hand the callback back to FreeRDP. [FreeRDP command-line options](https://github.com/FreeRDP/FreeRDP/wiki/CommandLineInterface)
+
+If you used the earlier trust-on-first-use example, move its cached certificate for this host and port out of FreeRDP's trust store before reconnecting. The default FreeRDP 3 location is `~/.config/freerdp/server/YOUR_WINDOWS_HOST_3389.pem`. Use the actual hostname and port, and check `$XDG_CONFIG_HOME/freerdp/server/` if you set a custom configuration directory. Move only the entry you need to reverify. [FreeRDP certificate store](https://github.com/FreeRDP/FreeRDP/blob/3.33.1/libfreerdp/crypto/certificate_store.c)
 
 ```fish
 sdl-freerdp3 \
@@ -302,27 +321,27 @@ sdl-freerdp3 \
     /u:YOUR_ENTRA_ACCOUNT \
     /sec:aad \
     /azure:auth-helper:$HOME/.local/libexec/freerdp/freerdp-xdg-aad-helper \
-    /cert:tofu /dynamic-resolution \
-    /tune:FreeRDP_RedirectWebAuthN:TRUE /smartcard \
-    +clipboard /sound /microphone
+    /cert:deny /dynamic-resolution -clipboard
 ```
 
-For a GNOME shortcut, save this template as `~/.local/share/applications/work-rdp.desktop`, replacing the host, account, and helper path. Keep `Exec=` on one line. It restores the fullscreen launcher and the display scaling used on the PX13.
+For a GNOME shortcut, save this template as `~/.local/share/applications/remote-desktop.desktop`. If you already have `work-rdp.desktop` from an earlier version of this guide, use this template to update that file. Replace the host, account, and helper path and keep `Exec=` on one line. The example opens fullscreen at the PX13 display scale.
 
 ```ini
 [Desktop Entry]
 Type=Application
-Name=Work RDP
-Exec=/usr/bin/sdl-freerdp3 /v:YOUR_WINDOWS_HOST /u:YOUR_ENTRA_ACCOUNT /sec:aad /azure:auth-helper:/home/YOUR_USER/.local/libexec/freerdp/freerdp-xdg-aad-helper /cert:tofu /dynamic-resolution /scale-desktop:175 /scale-device:180 /tune:FreeRDP_RedirectWebAuthN:TRUE /smartcard +clipboard /sound /microphone /f
+Name=Remote Desktop
+Exec=/usr/bin/sdl-freerdp3 /v:YOUR_WINDOWS_HOST /u:YOUR_ENTRA_ACCOUNT /sec:aad /azure:auth-helper:/home/YOUR_USER/.local/libexec/freerdp/freerdp-xdg-aad-helper /cert:deny /dynamic-resolution /scale-desktop:175 /scale-device:180 -clipboard /f
 Icon=org.remmina.Remmina
 Terminal=false
 ```
 
-Press **Super** and search for **Work RDP** to launch it. To check the file, run `desktop-file-validate ~/.local/share/applications/work-rdp.desktop` if `desktop-file-utils` is installed.
+Press **Super** and search for **Remote Desktop** to launch it. To check the file, run `desktop-file-validate ~/.local/share/applications/remote-desktop.desktop` if `desktop-file-utils` is installed.
+
+Enable redirection individually when your administrator approves it and the session needs it. Use `+clipboard` in place of `-clipboard` to allow clipboard sharing. Use `/smartcard` or `/tune:FreeRDP_RedirectWebAuthN:TRUE` only when the remote session needs that device or channel. Local keys used by the browser for initial Entra sign-in can stay local.
 
 ### Check Windows drive redirection policy
 
-Inside the remote Windows session, check this registry value when a shared Linux folder fails to appear. `0x1` was returned for the reference remote machine. That is an administrator policy blocking drive redirection. Ask the Windows administrator for an approved transfer method or a policy change. [Microsoft drive redirection policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices#donotallowdriveredirection)
+If an approved shared folder fails to appear, check this registry value inside the remote Windows session. A value of `0x1` indicates administrator policy blocks drive redirection. Ask the Windows administrator for an approved transfer method. [Microsoft drive redirection policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remotedesktopservices#donotallowdriveredirection)
 
 ```powershell
 reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services" /v fDisableCdm
@@ -330,13 +349,13 @@ reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services" /v fDi
 
 ## Install the VPN Remote Desktop tray
 
-**VPN Remote Desktop** puts **Connect VPN** and **Connect RDP** in the GNOME 51 top bar. Its split tunnel routes traffic to the configured Windows desktop. Use the manual NetworkManager profile above when you need approved access to other hosts on the office subnet. [VPN Remote Desktop for GNOME](https://github.com/vladimirmoushkov/vpn-rdp-gnome)
+**VPN Remote Desktop** puts **Connect VPN** and **Connect RDP** in the GNOME 51 top bar. Its split tunnel routes traffic to the configured Windows desktop. Use the NetworkManager profile above when you need approved access to additional hosts. [VPN Remote Desktop for GNOME](https://github.com/vladimirmoushkov/vpn-rdp-gnome)
 
-1. Download the CachyOS and Arch `x86_64.pkg.tar.zst` asset. Use the downloaded file’s exact name in the command below. The package includes the GNOME extension and the Entra browser helper and pulls in the required runtime packages. [CachyOS package for v0.4.1](https://github.com/vladimirmoushkov/vpn-rdp-gnome/releases/tag/v0.4.1)
+1. Download the CachyOS and Arch `x86_64.pkg.tar.zst` asset from v0.5.3 or newer and verify its signed build attestation using the release's instructions. Use the downloaded file’s exact name in the command below. The package includes the extension and Entra browser helper. [CachyOS and Arch package](https://github.com/vladimirmoushkov/vpn-rdp-gnome/releases)
 
    ```fish
    cd (xdg-user-dir DOWNLOAD)
-   sudo pacman -U ./vpn-rdp-gnome-0.4.1-1-x86_64.pkg.tar.zst
+   sudo pacman -U ./vpn-rdp-gnome-0.5.3-1-x86_64.pkg.tar.zst
    ```
 
 2. Enable the extension from your GNOME desktop terminal. If GNOME has yet to discover it, sign out and back in, then run the commands again. Look for `State: ACTIVE` and the VPN icon in the top bar.
@@ -347,7 +366,7 @@ reg query "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services" /v fDi
    ```
 
 3. Open **VPN Remote Desktop** from the app grid or choose **Preferences** in the tray. In **General**, save the Windows hostname or VPN IP. Enter the registered hostname for Microsoft Entra. Saving both fields can prompt for administrator authorization to add the mapping to `/etc/hosts`. [Host and VPN setup](https://github.com/vladimirmoushkov/vpn-rdp-gnome#connect)
-4. In **VPN**, select the original Sophos `.ovpn` export and enter your VPN username. The tray imports the profile and sets up the route. Use the NetworkManager sign-in prompt for your password and current authenticator code, or use the app’s GNOME Keyring options if your VPN administrator allows storing the password and TOTP seed. [VPN sign-in options](https://github.com/vladimirmoushkov/vpn-rdp-gnome#connect)
+4. In **VPN**, select the original `.ovpn` export and enter your VPN username. The tray imports the profile and sets up the route. Use the NetworkManager prompt for your password and the current code from your separate authenticator. [VPN sign-in options](https://github.com/vladimirmoushkov/vpn-rdp-gnome#connect)
 5. In **Remote Desktop**, choose **Classic Windows** or **Microsoft Entra** and set the account and port. Choose **Connect VPN** first. Once the desktop is reachable, choose **Connect RDP** and complete any browser sign-in. The two buttons also let you verify which stage is failing. [RDP connection flow](https://github.com/vladimirmoushkov/vpn-rdp-gnome#connect)
 
 ## Install Claude and Codex
