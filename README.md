@@ -14,7 +14,9 @@ Once CachyOS boots and the built-in speakers work, the minimum setup is complete
 
 ## Level 2 — Development and work access
 
-Open the [development manual](DEVELOPMENT.md) for VPN and Remote Desktop, developer tools, editors, and coding assistants. If you want to run models on the PX13, go to [Add local LLM capabilities](DEVELOPMENT.md#add-local-llm-capabilities) for Qwen 4, its GNOME launcher, and OpenCode Desktop or CLI.
+Open the [development manual](DEVELOPMENT.md) for VPN and Remote Desktop, developer tools, editors, and coding assistants. To run models on the PX13, see [Add local LLM capabilities](DEVELOPMENT.md#add-local-llm-capabilities) for plain Qwen 4, the optional three-pass Vulkan build, and OpenCode.
+
+See [Keyboard shortcuts and clipboard history](keyboard-shortcuts/README.md) to set up Super+C and Super+V, clipboard history with images, and the window-menu keys.
 
 ## Windows dual boot and CachyOS baseline
 

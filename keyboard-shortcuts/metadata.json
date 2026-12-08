@@ -1,0 +1,8 @@
+{
+  "uuid": "px13-keyboard-shortcuts@local",
+  "name": "PX13 Keyboard Shortcuts",
+  "description": "Super+C and Super+V in apps, C and X in the window menu, and Enter for the latest clipboard item.",
+  "shell-version": ["51"],
+  "settings-schema": "org.gnome.shell.extensions.px13-keyboard-shortcuts",
+  "version": 1
+}

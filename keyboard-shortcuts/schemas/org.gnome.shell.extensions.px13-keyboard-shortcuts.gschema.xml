@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.px13-keyboard-shortcuts" path="/org/gnome/shell/extensions/px13-keyboard-shortcuts/">
+    <key name="px13-copy" type="as">
+      <default>['&lt;Super&gt;c']</default>
+      <summary>Copy in the focused application</summary>
+    </key>
+    <key name="px13-paste" type="as">
+      <default>['&lt;Super&gt;v']</default>
+      <summary>Paste into the focused application</summary>
+    </key>
+  </schema>
+</schemalist>
