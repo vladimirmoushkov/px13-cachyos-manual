@@ -8,6 +8,7 @@ Start with the [minimum PX13 setup](README.md#level-1--minimum-px13-setup), then
 - [Install developer tools](#install-developer-tools)
 - [Install Zed and add its launcher](#install-zed-and-add-its-launcher)
 - [Install Claude and Codex](#install-claude-and-codex)
+- [Set up local dictation with Hex](#set-up-local-dictation-with-hex)
 - [Add local LLM capabilities](#add-local-llm-capabilities)
   - [Add Looped Qwen 4 to OpenCode](#add-looped-qwen-4-to-opencode)
 
@@ -268,6 +269,22 @@ sudo pacman -Syu --needed chatgpt-desktop-bin
 pacman -Q chatgpt-desktop-bin
 /usr/lib/chatgpt/resources/codex --version
 ```
+
+## Set up local dictation with Hex
+
+Install Hex from the AUR and add `wl-clipboard` for GNOME Wayland. The `hex-bin` package lists it as optional, so installing Hex alone can leave `wl-copy` missing. Use your AUR helper or install `hex-bin` through CachyOS Package Installer with AUR support. [Hex Linux installation](https://github.com/anomalyco/hex/blob/v3.7.0/docs/linux.md#aur) · [Wayland paste requirements](https://github.com/anomalyco/hex/blob/v3.7.0/docs/linux.md#native-wayland-requirements)
+
+```fish
+sudo pacman -S --needed wl-clipboard
+and yay -S hex-bin
+and command -v wl-copy wl-paste
+```
+
+Open **Hex** in GNOME, download a speech model, and choose your language. For Bulgarian, select **Whisper Large v3 Turbo** and **Bulgarian**. Focus a blank document in GNOME Text Editor, hold the dictation shortcut, speak a short sentence, and release it. New GNOME setups use **Ctrl+Alt+Space** by default. Check **General** in Hex for your assigned shortcut. Approve GNOME’s keyboard-control request when Hex first pastes. [Hex shortcuts on GNOME](https://github.com/anomalyco/hex/blob/v3.7.0/docs/linux.md#shortcuts)
+
+If the recording animation moves but no text appears, check **History** in Hex and run `command -v wl-copy`. In the PX13 test with Hex 3.7.0, recording and transcription completed while the paste failed with `wl-copy is not installed`. After installing `wl-clipboard`, the next dictation appeared in History and Hex reported sending the paste. Some models show the final text only after you stop recording.
+
+If dictation works in Text Editor and you need it in a terminal that accepts **Ctrl+Shift+V**, enable **Labs → Terminal paste shortcut** in Hex and assign a separate dictation key. For Ptyxis with custom shortcuts, check its configured paste key in the [keyboard shortcuts guide](keyboard-shortcuts/README.md). [Hex clipboard and terminal paste](https://github.com/anomalyco/hex/blob/v3.7.0/docs/linux.md#L651-L658)
 
 ## Add local LLM capabilities
 
